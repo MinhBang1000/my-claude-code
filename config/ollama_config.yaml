@@ -1,0 +1,18 @@
+ollama:
+  host: "0.0.0.0"
+  port: 11434
+
+models:
+  - "qwen2.5-coder:32b"   # Main — best for Claude Code, ~20GB VRAM Q4
+  - "qwen2.5-coder:7b"    # Fallback nhanh cho tasks nhỏ, ~5GB VRAM
+
+openwebui:
+  port: 3000
+
+network:
+  expose_openwebui_to_lan: true
+  expose_ollama_to_lan: true
+
+notes:
+  - "Recommended: use Open WebUI API as the external entrypoint instead of exposing raw Ollama to LAN."
+  - "If you really need direct Ollama LAN access, map port 11434 and allow it in firewall."

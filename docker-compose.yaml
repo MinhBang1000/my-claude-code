@@ -1,0 +1,81 @@
+version: "3.9"
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    restart: unless-stopped
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_NUM_PARALLEL: 1          # 1 request tại 1 thời điểm — tối ưu cho 32b
+      OLLAMA_MAX_LOADED_MODELS: 1     # Chỉ load 1 model vào VRAM cùng lúc
+      OLLAMA_ORIGINS: "*"
+      CUDA_VISIBLE_DEVICES: "0"
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11435:11434"   # Nếu không muốn expose raw Ollama ra LAN thì comment dòng này
+    networks:
+      - llm_net
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    restart: unless-stopped
+    depends_on:
+      - ollama
+    environment:
+      OLLAMA_BASE_URL: http://ollama:11434
+      WEBUI_AUTH: "True"
+      WEBUI_NAME: "Local LLM Stack"
+    volumes:
+      - openwebui_data:/app/backend/data
+    ports:
+      - "3000:8080"
+    networks:
+      - llm_net
+
+  ollama-init:
+    image: alpine:3.20
+    container_name: ollama-init
+    depends_on:
+      - ollama
+    volumes:
+      - ./config:/config:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command: |
+      apk add --no-cache curl bash
+      echo "Waiting for Ollama..."
+      until curl -fsS http://ollama:11434/api/tags >/dev/null; do
+        sleep 2
+      done
+      echo "Ollama is ready."
+
+      MODELS=$$(grep '^[[:space:]]*-[[:space:]]*"' /config/ollama_config.yaml | sed 's/.*"\(.*\)".*/\1/')
+
+      for model in $$MODELS; do
+        echo "Pulling $$model ..."
+        curl -fsS http://ollama:11434/api/pull \
+          -d "{\"name\":\"$$model\",\"stream\":false}" \
+          -H "Content-Type: application/json"
+      done
+
+      echo "All models pulled."
+    networks:
+      - llm_net
+    restart: "no"
+
+networks:
+  llm_net:
+    driver: bridge
+
+volumes:
+  ollama_data:
+  openwebui_data:
